@@ -14,6 +14,7 @@ NSString *const ZHNAKeyPaid     = @"ZHNA_paid";
 NSString *const ZHNAKeyTracking = @"ZHNA_tracking";
 NSString *const ZHNAKeyUIGuard  = @"ZHNA_uiguard";
 NSString *const ZHNAKeyDebug    = @"ZHNA_debug";
+NSString *const ZHNAKeyObserveURL = @"ZHNA_observe_url";
 
 NSArray<NSString *> *ZHNAAllKeys(void) {
     static NSArray *keys;
@@ -21,7 +22,7 @@ NSArray<NSString *> *ZHNAAllKeys(void) {
     dispatch_once(&once, ^{
         keys = @[ ZHNAKeyMaster, ZHNAKeySplash, ZHNAKeyFeed, ZHNAKeyDetail,
                   ZHNAKeySearch, ZHNAKeyPopup, ZHNAKeyPaid, ZHNAKeyTracking,
-                  ZHNAKeyUIGuard, ZHNAKeyDebug ];
+                  ZHNAKeyUIGuard, ZHNAKeyDebug, ZHNAKeyObserveURL ];
     });
     return keys;
 }
@@ -41,6 +42,7 @@ static NSDictionary<NSString *, NSNumber *> *ZHNADefaults(void) {
             ZHNAKeyTracking: @YES,
             ZHNAKeyUIGuard:  @YES,
             ZHNAKeyDebug:    @NO,
+            ZHNAKeyObserveURL: @NO,
         };
     });
     return d;
@@ -61,6 +63,7 @@ NSString *ZHNATitleForKey(NSString *key) {
             ZHNAKeyTracking: @"埋点与广告SDK",
             ZHNAKeyUIGuard:  @"界面兜底清理",
             ZHNAKeyDebug:    @"诊断模式",
+            ZHNAKeyObserveURL: @"记录深链跳转",
         };
     });
     return m[key] ?: key;
@@ -81,6 +84,7 @@ NSString *ZHNADetailForKey(NSString *key) {
             ZHNAKeyTracking: @"崩溃上报、行为埋点、第三方广告SDK域名",
             ZHNAKeyUIGuard:  @"漏网的广告视图按类名隐藏（保险措施）",
             ZHNAKeyDebug:    @"记录详细日志，用于排查问题，平时请关闭",
+            ZHNAKeyObserveURL: @"开启后重启知乎，记录 openURL 跳转(如 taobao://)，仅记录不拦截",
         };
     });
     return m[key] ?: @"";

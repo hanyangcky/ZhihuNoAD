@@ -18,6 +18,7 @@ extern NSString *const ZHNAKeyPaid;      // 盐选付费故事推广
 extern NSString *const ZHNAKeyTracking;  // 埋点/广告SDK域名
 extern NSString *const ZHNAKeyUIGuard;   // UI 兜底（隐藏残留广告视图）
 extern NSString *const ZHNAKeyDebug;     // 诊断模式
+extern NSString *const ZHNAKeyObserveURL; // 观察版：记录 openURL 深链跳转（默认关，开启后重启生效）
 
 /// 所有开关的顺序列表（用于设置面板渲染）
 NSArray<NSString *> *ZHNAAllKeys(void);

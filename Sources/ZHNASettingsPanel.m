@@ -10,6 +10,7 @@
 #import "ZHNACommon.h"
 #import "ZHNAConfig.h"
 #import "ZHNASwizzle.h"
+#import "ZHNAObserver.h"
 
 #pragma mark - 常量
 
@@ -373,7 +374,7 @@ static void ZHNABuildAndShowPanel(id window) {
         NSArray *keys = ZHNAAllKeys();
         CGFloat toggleAreaH = keys.count * kRowH;
         // 限制最大高度，超出则滚动
-        CGFloat maxToggleH = cardMaxH - yCursor - 140;  // 给底部操作区留空间
+        CGFloat maxToggleH = cardMaxH - yCursor - 200;  // 给底部操作区（含观察日志按钮）留空间
         if (toggleAreaH > maxToggleH) toggleAreaH = maxToggleH;
 
         Class scrollCls = ZHNAClass("UIScrollView");
@@ -471,6 +472,21 @@ static void ZHNABuildAndShowPanel(id window) {
         });
         ZVR(closeBtn, sel_registerName("setFrame:"), (CGRect){{kPadH + btnW + btnGap, yCursor}, {btnW, btnH}});
         ZV1(card, sel_registerName("addSubview:"), closeBtn);
+        yCursor += btnH + 10;
+
+        // 第三行：观察日志路径（诊断观察版用，去 Filza 取 ZhihuNoAD-observe.log）
+        id obsBtn = ZHNAMakeButton(@"📡 观察日志路径",
+            ZColor(0.90, 0.97, 0.93, 1), ZColor(0.05, 0.55, 0.25, 1), 14, ^{
+            zhna_dismissPanel();
+            NSString *p = ZHNAObserveLogPath();
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                ZHNAShowToast(window, [NSString stringWithFormat:@"观察日志在\n%@", p]);
+            });
+        });
+        CGFloat obsBtnW = cardW - kPadH * 2;
+        ZVR(obsBtn, sel_registerName("setFrame:"), (CGRect){{kPadH, yCursor}, {obsBtnW, btnH}});
+        ZV1(card, sel_registerName("addSubview:"), obsBtn);
         yCursor += btnH + 16;
 
         // 调整卡片实际高度（不要留太多空白）
