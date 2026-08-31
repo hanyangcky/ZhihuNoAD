@@ -58,8 +58,11 @@ static void ZHNABootstrap(void) {
             // 只命中开屏广告接口与第三方广告 SDK/追踪/落地域名，不误伤正常业务。
             ZHNAInstallNetworkGuard();
 
-            // 观察者：仍保留观察能力，便于验证拦截效果 / 复测时回传日志
-            ZHNAInstallObserver();
+            // 观察者：仅「诊断模式」开启时安装（默认关闭，零开销、零日志文件）。
+            // 用于验证拦截效果 / 复测时回传日志，平时完全不工作。
+            if (ZHNAConfigBool(ZHNAKeyDebug)) {
+                ZHNAInstallObserver();
+            }
 
             // 可选：openURL 深链观察（需用户在设置里开启后重启才生效）
             if (ZHNAConfigRawBool(ZHNAKeyObserveURL)) {

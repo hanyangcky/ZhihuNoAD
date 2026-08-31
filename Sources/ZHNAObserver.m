@@ -47,6 +47,8 @@ static void ZHNAObsInit(void) {
 }
 
 static void ZHNAObsLog(NSString *tag, NSString *detail) {
+    // 诊断模式关闭时不写任何文件，保持安静（默认值即为关闭，平时不应产生日志文件）
+    if (!ZHNAConfigBool(ZHNAKeyDebug)) return;
     ZHNAObsInit();
     static NSDateFormatter *df;
     static dispatch_once_t once;
@@ -294,6 +296,11 @@ static void ZHNASearchLevel(UIView *view, NSMutableString *out) {
 }
 
 NSString *ZHNADumpViewTree(void) {
+    // 视图树快照属于诊断信息，仅在「诊断模式」开启时写入文件，避免安静模式下产生日志文件
+    if (!ZHNAConfigBool(ZHNAKeyDebug)) {
+        ZHNALog(@"视图树导出需要先开启「诊断模式」（设置里），否则不写文件");
+        return nil;
+    }
     gObsTreeCount = 0;
     NSMutableString *out = [NSMutableString string];
     [out appendString:@"\n========== 视图树快照(聚焦搜索) 开始 ==========\n"];
@@ -387,6 +394,12 @@ NSString *ZHNADumpViewTree(void) {
 void ZHNAInstallObserver(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        // 诊断模式关闭时不安装任何观察者：零开销、不记录网络/WebView/控制器、不产生日志文件。
+        // 需开启「诊断模式」并重启知乎后才生效（与「记录深链跳转」一致）。
+        if (!ZHNAConfigBool(ZHNAKeyDebug)) {
+            ZHNALog(@"诊断模式关闭，观察者未安装（不记录网络 / WebView / 控制器，不产生日志文件）");
+            return;
+        }
         gObsWKLock = [NSObject new];
 
         // 1) NSURLProtocol 观察者
