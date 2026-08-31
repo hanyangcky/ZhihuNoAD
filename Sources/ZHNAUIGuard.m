@@ -69,6 +69,31 @@ static BOOL ZHNAClassIsSplashCached(Class cls) {
     return isSplash;
 }
 
+/// 回答页底部"相关圈子"组件（v1.3.5 据视图树实测）：
+///   ShortContainerFeature.RingSCCardCell
+///     > RingSCCardView_RACSelectorSignal  (content, 含 UILabel("相关圈子") + UIButton("查看圈子"))
+///   ShortContainerShareUI.SCFRelatedTipsCell (同类相关提示)
+/// 注意：RingSCCardView 在运行期被 RAC 动态子类化为 RingSCCardView_RACSelectorSignal，
+/// 故用"包含 RingSCCard"的子串匹配可同时覆盖两者。仅针对该特征类，
+/// 绝不波及同树里的"相关搜索"(RelatedSearch*) 等用户未要求去除的内容。
+static const void *kZHNARelatedCircleKey = &kZHNARelatedCircleKey;
+static BOOL ZHNAClassIsRelatedCirclesCached(Class cls) {
+    if (cls == Nil) return NO;
+    id cached = objc_getAssociatedObject((id)cls, kZHNARelatedCircleKey);
+    if (cached != nil) return [cached boolValue];
+    NSString *name = NSStringFromClass(cls);
+    BOOL hit = NO;
+    if (!ZHNAIsSystemClassName(name)) {
+        if ([name containsString:@"RingSCCard"] ||
+            [name containsString:@"SCFRelatedTips"]) {
+            hit = YES;
+        }
+    }
+    objc_setAssociatedObject((id)cls, kZHNARelatedCircleKey, @(hit), OBJC_ASSOCIATION_RETAIN);
+    if (hit) ZHNALog(@"识别到相关圈子组件类: %@", name);
+    return hit;
+}
+
 static void ZHNAHideAdView(id view) {
     id<ZHNAUIShim> v = (id<ZHNAUIShim>)view;
     @try {
@@ -120,6 +145,20 @@ static void new_didMoveToWindow(id self, SEL _cmd) {
             ZHNALog(@"隐藏广告视图: %@", NSStringFromClass(object_getClass(self)));
         }
     }
+
+    // 回答页底部"相关圈子"组件（v1.3.5 据视图树实测类名）：
+    //   RingSCCardCell / RingSCCardView(_RACSelectorSignal) / SCFRelatedTipsCell
+    // 仅隐藏该特征单元格，不影响其所在的 RefreshCollectionView（故不会破坏下拉刷新）。
+    if (ZHNAConfigBool(ZHNAKeyFeed) &&
+        ZHNAClassIsRelatedCirclesCached(object_getClass(self))) {
+        if (ZHNAIsScrollOrRefreshClass(object_getClass(self))) return;
+        ZHNAHideAdView(self);
+        ZHNACount(@"隐藏·相关圈子");
+        if (ZHNAConfigBool(ZHNAKeyDebug)) {
+            ZHNALog(@"隐藏相关圈子组件: %@", NSStringFromClass(object_getClass(self)));
+        }
+        return;
+    }
 }
 
 static void (*orig_didMoveToSuperview)(id, SEL) = NULL;
@@ -132,6 +171,18 @@ static void new_didMoveToSuperview(id self, SEL _cmd) {
         // 安全网：同上，绝不隐藏滚动/刷新类视图
         if (ZHNAIsScrollOrRefreshClass(object_getClass(self))) return;
         ZHNAHideAdView(self);
+    }
+
+    // 回答页底部"相关圈子"组件（与上方同逻辑，仅类名判定不同）
+    if (ZHNAConfigBool(ZHNAKeyFeed) &&
+        ZHNAClassIsRelatedCirclesCached(object_getClass(self))) {
+        if (ZHNAIsScrollOrRefreshClass(object_getClass(self))) return;
+        ZHNAHideAdView(self);
+        ZHNACount(@"隐藏·相关圈子");
+        if (ZHNAConfigBool(ZHNAKeyDebug)) {
+            ZHNALog(@"隐藏相关圈子组件: %@", NSStringFromClass(object_getClass(self)));
+        }
+        return;
     }
 }
 

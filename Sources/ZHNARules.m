@@ -67,14 +67,6 @@ static NSArray<ZHNACompiledRule *> *ZHNACompiledRules(void) {
             @[@"^https?://[^/]*\\.zhihu\\.com/api/v4/mcn/v2/linkcards", @(ZHNAActionNone), @"MCN 带货卡片", ZHNAKeyDetail],
             @[@"^https?://[^/]*\\.zhihu\\.com/appview/api/[^/]+/recommendations", @(ZHNAActionNone), @"内嵌页推荐位", ZHNAKeyDetail],
 
-            // ===== 回答页底部"相关圈子"（v1.3.4 据日志实测补全）=====
-            //   用户回传的观察日志(net)抓到回答页拉"相关圈子"的真实接口：
-            //   api/v4/topics/rank_list/question/{qid}/related
-            //   它与回答正文(appview/question/{qid} 走 WKWebView)是独立请求，
-            //   直接返回 {} 即可让该组件拿不到数据而隐藏，不影响正文/连续阅读。
-            //   返回 EmptyJSON 而非 Deny：避免宿主把请求失败当异常弹错误态。
-            @[@"^https?://[^/]*\\.zhihu\\.com/api/v4/topics/rank_list/question/[^/]+/related", @(ZHNAActionEmptyJSON), @"回答页相关圈子", ZHNAKeyFeed],
-
             // ===== 搜索页 =====
             @[@"^https?://[^/]*\\.zhihu\\.com/search/(hot_search|preset_words)", @(ZHNAActionEmptyJSON), @"搜索热词/预置词", ZHNAKeySearch],
             @[@"^https?://[^/]*\\.zhihu\\.com/search/recommend_query", @(ZHNAActionEmptyJSON), @"搜索推荐词", ZHNAKeySearch],
