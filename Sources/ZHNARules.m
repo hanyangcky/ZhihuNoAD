@@ -36,6 +36,17 @@ static NSArray<ZHNACompiledRule *> *ZHNACompiledRules(void) {
             @[@"^https?://[^/]*\\.zhihu\\.com/.*/launch[-_]?ad", @(ZHNAActionEmptyJSON), @"开屏广告接口", ZHNAKeySplash],
             @[@"^https?://[^/]*\\.zhihu\\.com/fringe/ad", @(ZHNAActionEmptyJSON), @"角标广告", ZHNAKeySplash],
 
+            // ===== 开屏广告（v1.3.0 据日志实测补全）=====
+            //   旧规则只匹配 .../launch[-_]?ad，但知乎真实开屏接口是
+            //   commercial_api/launch_v2（冷启动 / 前台返回）与
+            //   commercial_api/real_time_launch_v2（冷启动同步拉取），二者此前落在
+            //   commercial_api/ 的"放行"分支，导致广告配置照常下载、
+            //   LaunchADViewController 照常弹出、视频后台加载、点屏跳淘宝。
+            //   这里直接返回 {}，从根上掐断（宿主名可能是 api.zhihu.com，也可能是其
+            //   IPv6/IP 直连形式，故不锚定 .zhihu.com，仅靠极具体的路径匹配）。
+            @[@"^https?://[^/]*/commercial_api/launch_v2", @(ZHNAActionEmptyJSON), @"开屏广告接口(launch_v2)", ZHNAKeySplash],
+            @[@"^https?://[^/]*/commercial_api/real_time_launch_v2", @(ZHNAActionEmptyJSON), @"开屏广告接口(real_time)", ZHNAKeySplash],
+
             // ===== 信息流广告（首页/热榜/想法里的推广条目）=====
             // ⚠️ 关键修复（v1.1.1）：信息流与回答页这两条开关此前用网络层 EmptyJSON(返回{}) 拦截。
             // 但知乎的"连续阅读 / 下滑加载下一个回答"数据流也经过 commercial_api / ad 等接口，
@@ -84,6 +95,16 @@ static NSArray<ZHNACompiledRule *> *ZHNACompiledRules(void) {
             @[@"^https?://[^/]*\\.pangolin-sdk-toutiao(-b)?\\.com/", @(ZHNAActionDeny), @"穿山甲广告SDK", ZHNAKeyTracking],
             @[@"^https?://[^/]*gdt\\.qq\\.com/", @(ZHNAActionDeny), @"优量汇广告SDK", ZHNAKeyTracking],
             @[@"^https?://[^/]*\\.zhihu\\.com/(udid|monitor|apm)/", @(ZHNAActionDeny), @"性能与设备埋点", ZHNAKeyTracking],
+
+            // ===== 日志实测暴露的第三方广告 SDK / 追踪 / 落地域名（v1.3.0 新增）=====
+            //   这些域名此前规则都没覆盖，是开屏卡顿、点屏跳淘宝、后台数据上报的来源。
+            @[@"^https?://[^/]*\\.zztfly\\.com/", @(ZHNAActionDeny), @"穿山甲/字跳广告SDK", ZHNAKeyTracking],
+            @[@"^https?://[^/]*\\.kuaishouzt\\.com/", @(ZHNAActionDeny), @"快手广告SDK", ZHNAKeyTracking],
+            @[@"^https?://[^/]*\\.inkuai\\.com/", @(ZHNAActionDeny), @"广告视频CDN解析", ZHNAKeyTracking],
+            @[@"^https?://[^/]*\\.vzuu\\.com/", @(ZHNAActionDeny), @"广告视频CDN", ZHNAKeyTracking],
+            @[@"^https?://[^/]*\\.volceapplog\\.com/", @(ZHNAActionDeny), @"字节广告上报", ZHNAKeyTracking],
+            @[@"^https?://[^/]*\\.volces\\.com/", @(ZHNAActionDeny), @"字节监控域名", ZHNAKeyTracking],
+            @[@"^https?://[^/]*\\.taobao\\.com/", @(ZHNAActionDeny), @"广告落地页(淘宝)", ZHNAKeySplash],
         ];
 
         NSMutableArray *out = [NSMutableArray array];
@@ -117,7 +138,9 @@ static BOOL ZHNAHostWorthChecking(NSString *host) {
     static NSArray *thirdParty;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        thirdParty = @[ @"pangolin-sdk-toutiao", @"gdt.qq.com", @"mobileservice.cn" ];
+        thirdParty = @[ @"pangolin-sdk-toutiao", @"gdt.qq.com", @"mobileservice.cn",
+                        @"zztfly", @"kuaishouzt", @"inkuai", @"vzuu",
+                        @"volceapplog", @"volces", @"taobao" ];
     });
     for (NSString *k in thirdParty) {
         if ([host containsString:k]) return YES;

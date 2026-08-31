@@ -5,6 +5,8 @@
 
 #import "ZHNACommon.h"
 #import "ZHNAConfig.h"
+#import "ZHNANetworkGuard.h"
+#import "ZHNAUIGuard.h"
 #import "ZHNAObserver.h"
 #import "ZHNASettingsPanel.h"
 
@@ -26,7 +28,9 @@ static BOOL ZHNAShouldActivate(void) {
 
 static void ZHNAInstallUILayers(void) {
     if (ZHNAClass("UIView") == Nil) return;   // UIKit 还没加载，等通知
-    // 诊断观察版：不装任何拦截逻辑，只装设置面板（悬浮钮 + 摇一摇拦截）
+    // 界面兜底（保险丝）：只隐藏"名字明显是广告"的视图、关闭开屏广告控制器，
+    // 不碰 openURL（v1.1.12 的 openURL swizzle 因未捕获到原始实现导致所有点击失效，已弃用）。
+    ZHNAInstallUIGuard();
     ZHNAInstallSettingsPanel();
 }
 
@@ -47,10 +51,14 @@ static void ZHNABootstrap(void) {
             if (!ZHNAShouldActivate()) return;
             if (!ZHNAEnsureFirstRun()) return;   // 已经初始化过，直接退出
 
-            ZHNALog(@"%@ v%@ 启动（诊断观察版：默认不拦截广告，只记录行为），宿主 %@",
+            ZHNALog(@"%@ v%@ 启动（精准拦截版：基于日志实证规则），宿主 %@",
                     ZHNA_DISPLAY_NAME, ZHNA_VERSION, [[NSBundle mainBundle] bundleIdentifier]);
 
-            // 观察者：只记录网络 / WKWebView / 控制器，不拦截任何内容
+            // 网络层精准拦截（第一道防线）：基于日志实测绘制的 URL 规则，
+            // 只命中开屏广告接口与第三方广告 SDK/追踪/落地域名，不误伤正常业务。
+            ZHNAInstallNetworkGuard();
+
+            // 观察者：仍保留观察能力，便于验证拦截效果 / 复测时回传日志
             ZHNAInstallObserver();
 
             // 可选：openURL 深链观察（需用户在设置里开启后重启才生效）
@@ -68,7 +76,7 @@ static void ZHNABootstrap(void) {
                         usingBlock:^(NSNotification *note) {
                 ZHNAInstallUILayers();
                 if (ZHNAConfigRawBool(ZHNAKeyObserveURL)) ZHNAInstallOpenURLObserver();
-                ZHNALog(@"启动完成，观察者就位");
+                ZHNALog(@"启动完成，拦截与兜底就位");
             }];
 
         } @catch (NSException *e) {
