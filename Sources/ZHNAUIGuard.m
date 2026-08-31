@@ -220,3 +220,5 @@ void ZHNAInstallURLSchemeGuard(void) {
     done = YES;
     ZHNALog(@"广告深链拦截已安装（点屏跳淘宝等将被屏蔽）");
 }
+
+// [build] clean 1.1.12 labeling (no code change)
