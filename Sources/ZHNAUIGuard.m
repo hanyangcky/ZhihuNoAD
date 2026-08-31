@@ -13,6 +13,7 @@
 #import "ZHNAConfig.h"
 #import "ZHNARules.h"
 #import "ZHNASwizzle.h"
+#import <UIKit/UIKit.h>
 
 static const void *kZHNAAdVerdictKey = &kZHNAAdVerdictKey;
 static const void *kZHNASplashVerdictKey = &kZHNASplashVerdictKey;
@@ -122,11 +123,16 @@ static void new_viewDidAppear(id self, SEL _cmd, BOOL animated) {
 
     id<ZHNAUIShim> vc = (id<ZHNAUIShim>)self;
     @try {
-        [vc dismissViewControllerAnimated:NO completion:nil];
         id view = vc.view;
         if (view != nil) {
-            [(id<ZHNAUIShim>)view removeFromSuperview];
+            UIView *v = (UIView *)view;
+            // 彻底拆除：禁用交互 + 移除手势，避免隐藏/移除后广告视图仍能触发点击跳转
+            [v setUserInteractionEnabled:NO];
+            NSArray *grs = [v gestureRecognizers];
+            for (id g in grs) { [v removeGestureRecognizer:(UIGestureRecognizer *)g]; }
+            [v removeFromSuperview];
         }
+        [vc dismissViewControllerAnimated:NO completion:nil];
         if (vc.parentViewController != nil) {
             [vc removeFromParentViewController];
         }
@@ -150,4 +156,67 @@ void ZHNAInstallUIGuard(void) {
                                        (IMP *)&orig_viewDidAppear);
         ZHNALog(@"界面兜底已安装");
     });
+}
+
+#pragma mark - 广告深链拦截（openURL:）
+
+// 开屏/信息流广告常用 taobao://、tmall:// 等自定义 scheme 拉起外部 App（如点屏跳淘宝）。
+// 这类跳转走 UIApplication openURL:，既不被网络层拦截、也不受视图隐藏影响，
+// 因此在这里单独拦掉。只拦自定义 scheme，放行 http/https（交给 webview 正常处理）。
+static BOOL ZHNAIsBlockedScheme(NSURL *url) {
+    if (url == nil) return NO;
+    NSString *scheme = [[url scheme] lowercaseString];
+    if (scheme.length == 0) return NO;
+    if ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]) return NO;
+    static NSSet *blocked = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        blocked = [NSSet setWithArray:@[
+            @"taobao", @"tmall", @"tbopen", @"taobao4iphone",
+            @"jd", @"openapp.jdmobile", @"pinduoduo", @"pdd",
+            @"snssdk1128", @"douyin", @"aweme", @"kwai",
+            @"eleme", @"meituan"
+        ]];
+    });
+    return [blocked containsObject:scheme];
+}
+
+static BOOL (*orig_openURL)(id, SEL, id) = NULL;
+static BOOL new_openURL(id self, SEL _cmd, id url) {
+    if (ZHNAConfigBool(ZHNAKeySplash) && ZHNAIsBlockedScheme(url)) {
+        ZHNACount(@"拦截·广告深链");
+        if (ZHNAConfigBool(ZHNAKeyDebug)) ZHNALog(@"拦截广告深链跳转: %@", [url absoluteString]);
+        return NO;
+    }
+    if (orig_openURL) return orig_openURL(self, _cmd, url);
+    return NO;
+}
+
+static void (*orig_openURLOpts)(id, SEL, id, id, id) = NULL;
+static void new_openURLOpts(id self, SEL _cmd, id url, id opts, id completion) {
+    if (ZHNAConfigBool(ZHNAKeySplash) && ZHNAIsBlockedScheme(url)) {
+        ZHNACount(@"拦截·广告深链");
+        if (ZHNAConfigBool(ZHNAKeyDebug)) ZHNALog(@"拦截广告深链跳转: %@", [url absoluteString]);
+        if (completion) {
+            void (^blk)(BOOL) = (void (^)(BOOL))completion;
+            blk(NO);
+        }
+        return;
+    }
+    if (orig_openURLOpts) orig_openURLOpts(self, _cmd, url, opts, completion);
+}
+
+void ZHNAInstallURLSchemeGuard(void) {
+    static BOOL done = NO;
+    if (done) return;
+    id app = [UIApplication sharedApplication];
+    if (app == nil) return;
+    Class appCls = object_getClass(app);
+    if (appCls == Nil) appCls = [UIApplication class];
+    ZHNASwizzleInstanceMethod(appCls, @selector(openURL:),
+                               (IMP)new_openURL, (IMP *)&orig_openURL);
+    ZHNASwizzleInstanceMethod(appCls, @selector(openURL:options:completionHandler:),
+                               (IMP)new_openURLOpts, (IMP *)&orig_openURLOpts);
+    done = YES;
+    ZHNALog(@"广告深链拦截已安装（点屏跳淘宝等将被屏蔽）");
 }
