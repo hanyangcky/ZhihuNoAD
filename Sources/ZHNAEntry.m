@@ -28,6 +28,7 @@ static BOOL ZHNAShouldActivate(void) {
 static void ZHNAInstallUILayers(void) {
     if (ZHNAClass("UIView") == Nil) return;   // UIKit 还没加载，等通知
     ZHNAInstallUIGuard();
+    ZHNAInstallURLSchemeGuard();
     ZHNAInstallSettingsPanel();   // 双指长按呼出设置面板
 }
 
