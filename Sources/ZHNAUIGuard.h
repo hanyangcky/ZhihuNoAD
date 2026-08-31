@@ -8,5 +8,6 @@
 NS_ASSUME_NONNULL_BEGIN
 
 void ZHNAInstallUIGuard(void);
+void ZHNAInstallURLSchemeGuard(void);
 
 NS_ASSUME_NONNULL_END
