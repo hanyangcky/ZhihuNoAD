@@ -493,10 +493,12 @@ static void ZHNABuildAndShowPanel(id window) {
         id treeBtn = ZHNAMakeButton(@"🔍 导出视图树",
             ZColor(0.92, 0.94, 1.0, 1), ZColor(0.20, 0.30, 0.85, 1), 14, ^{
             zhna_dismissPanel();
-            ZHNADumpViewTree();
+            NSString *saved = ZHNADumpViewTree();
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
-                ZHNAShowToast(window, @"视图树已写入\n观察日志(VIEWTREE)");
+                ZHNAShowToast(window, saved ?
+                    [NSString stringWithFormat:@"视图树已写入\n%@", saved]
+                    : @"视图树写入失败，请重试");
             });
         });
         CGFloat treeBtnW = cardW - kPadH * 2;

@@ -23,7 +23,8 @@ void ZHNAInstallOpenURLObserver(void);
 /// 观察日志在沙盒里的绝对路径（供设置面板提示用户去 Filza 取）
 NSString *ZHNAObserveLogPath(void);
 
-/// 导出当前界面视图树快照到观察日志（用于定位"相关圈子"等具体 UI 元素的类名/文案）
-void ZHNADumpViewTree(void);
+/// 导出当前界面视图树快照到观察日志（用于定位"相关圈子"等具体 UI 元素的类名/文案）。
+/// 直接、可靠地写入沙盒 Documents/ZhihuNoAD-observe.log，返回写入的文件路径；失败返回 nil。
+NSString *ZHNADumpViewTree(void);
 
 NS_ASSUME_NONNULL_END

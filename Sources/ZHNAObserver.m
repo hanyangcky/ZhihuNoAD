@@ -58,6 +58,14 @@ static void ZHNAObsLog(NSString *tag, NSString *detail) {
     NSString *line = [NSString stringWithFormat:@"[%@][%@] %@\n",
                      [df stringFromDate:[NSDate date]], tag, detail ?: @""];
     @synchronized (gObsLock) {
+        // 自愈：若单例句柄因故为 nil，则就地重建，避免静默丢日志
+        if (gObsFile == nil) {
+            NSString *p = ZHNAObsDocPath();
+            if (![[NSFileManager defaultManager] fileExistsAtPath:p]) {
+                [@"" writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            }
+            gObsFile = [NSFileHandle fileHandleForWritingAtPath:p];
+        }
         if (gObsFile) {
             [gObsFile writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
             [gObsFile synchronizeFile];
@@ -253,8 +261,7 @@ static void ZHNADumpTreeLevel(UIView *view, NSUInteger depth, NSMutableString *o
     }
 }
 
-void ZHNADumpViewTree(void) {
-    ZHNAObsInit();
+NSString *ZHNADumpViewTree(void) {
     gObsTreeCount = 0;
     NSMutableString *out = [NSMutableString string];
     [out appendString:@"\n========== 视图树快照 开始 ==========\n"];
@@ -269,8 +276,46 @@ void ZHNADumpViewTree(void) {
         ZHNADumpTreeLevel((UIView *)w, 0, out);
     }
     [out appendString:@"========== 视图树快照 结束 ==========\n"];
-    ZHNAObsLog(@"VIEWTREE", out);
-    ZHNALog(@"视图树快照已写入观察日志（Filza 取 ZhihuNoAD-observe.log 的 VIEWTREE 段）");
+
+    // 关键修复：直接、可靠地写入沙盒 Documents，不依赖 gObsFile 单例（该单例可能为 nil
+    // 导致静默丢日志、却仍提示"已写入"）。同时回显确切路径，方便在 Filza 精准定位。
+    NSArray *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+    if (docs.count == 0) {
+        ZHNALog(@"视图树快照失败：找不到 Documents 目录");
+        return nil;
+    }
+    NSString *path = [docs.firstObject stringByAppendingPathComponent:@"ZhihuNoAD-observe.log"];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![fm fileExistsAtPath:path]) {
+        if (![@"" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
+            ZHNALog(@"视图树快照失败：无法创建文件 %@", path);
+            return nil;
+        }
+    }
+    BOOL ok = NO;
+    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
+    if (fh) {
+        @try {
+            [fh seekToEndOfFile];
+            [fh writeData:[out dataUsingEncoding:NSUTF8StringEncoding]];
+            [fh synchronizeFile];
+            ok = YES;
+        } @catch (__unused NSException *e) {}
+        [fh closeFile];
+    }
+    if (!ok) {
+        // 兜底：读取已有内容整体重写（应对句柄异常）
+        NSError *err = nil;
+        NSString *old = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+        NSString *all = old ? [old stringByAppendingString:out] : out;
+        ok = [all writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&err];
+    }
+    if (ok) {
+        ZHNALog(@"视图树快照已写入: %@", path);
+        return path;
+    }
+    ZHNALog(@"视图树快照写入失败: %@", path);
+    return nil;
 }
 
 #pragma mark - 安装
