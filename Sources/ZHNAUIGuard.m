@@ -80,6 +80,24 @@ static void ZHNAHideAdView(id view) {
     }
 }
 
+/// 安全网（v1.3.1 修复下拉刷新丢失）：滚动 / 刷新 / 表格 / 网页类视图
+/// 绝对不能被隐藏——一旦隐藏，其手势（如下拉刷新）会被一并禁用，导致
+/// "下拉刷新功能消失"。系统类（UI 前缀）本就跳过，这里再补一道自定义类的安全网。
+static BOOL ZHNAIsScrollOrRefreshClass(Class cls) {
+    if (cls == Nil) return NO;
+    if ([cls isSubclassOfClass:[UIScrollView class]]) return YES;
+    if ([cls isSubclassOfClass:[UIRefreshControl class]]) return YES;
+    NSString *l = NSStringFromClass(cls).lowercaseString;
+    if ([l containsString:@"scrollview"] ||
+        [l containsString:@"tableview"] ||
+        [l containsString:@"collectionview"] ||
+        [l containsString:@"refresh"] ||
+        [l containsString:@"webview"]) {
+        return YES;
+    }
+    return NO;
+}
+
 #pragma mark - UIView 钩子
 
 static void (*orig_didMoveToWindow)(id, SEL) = NULL;
@@ -89,6 +107,13 @@ static void new_didMoveToWindow(id self, SEL _cmd) {
     if (((id<ZHNAUIShim>)self).window == nil) return;
 
     if (ZHNAClassIsAdCached(object_getClass(self))) {
+        // 安全网：滚动/刷新/表格/网页类视图绝不可隐藏，否则破坏下拉刷新
+        if (ZHNAIsScrollOrRefreshClass(object_getClass(self))) {
+            if (ZHNAConfigBool(ZHNAKeyDebug)) {
+                ZHNALog(@"安全网放行(滚动/刷新视图): %@", NSStringFromClass(object_getClass(self)));
+            }
+            return;
+        }
         ZHNAHideAdView(self);
         ZHNACount(@"隐藏·广告视图");
         if (ZHNAConfigBool(ZHNAKeyDebug)) {
@@ -104,6 +129,8 @@ static void new_didMoveToSuperview(id self, SEL _cmd) {
     if (((id<ZHNAUIShim>)self).superview == nil) return;
 
     if (ZHNAClassIsAdCached(object_getClass(self))) {
+        // 安全网：同上，绝不隐藏滚动/刷新类视图
+        if (ZHNAIsScrollOrRefreshClass(object_getClass(self))) return;
         ZHNAHideAdView(self);
     }
 }

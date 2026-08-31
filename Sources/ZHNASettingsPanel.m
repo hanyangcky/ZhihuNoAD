@@ -374,7 +374,7 @@ static void ZHNABuildAndShowPanel(id window) {
         NSArray *keys = ZHNAAllKeys();
         CGFloat toggleAreaH = keys.count * kRowH;
         // 限制最大高度，超出则滚动
-        CGFloat maxToggleH = cardMaxH - yCursor - 200;  // 给底部操作区（含观察日志按钮）留空间
+        CGFloat maxToggleH = cardMaxH - yCursor - 280;  // 给底部操作区（统计/恢复/关闭/观察日志/导出视图树 共5个按钮）留空间
         if (toggleAreaH > maxToggleH) toggleAreaH = maxToggleH;
 
         Class scrollCls = ZHNAClass("UIScrollView");
@@ -487,6 +487,21 @@ static void ZHNABuildAndShowPanel(id window) {
         CGFloat obsBtnW = cardW - kPadH * 2;
         ZVR(obsBtn, sel_registerName("setFrame:"), (CGRect){{kPadH, yCursor}, {obsBtnW, btnH}});
         ZV1(card, sel_registerName("addSubview:"), obsBtn);
+        yCursor += btnH + 10;
+
+        // 第四行：导出视图树（用于定位"相关圈子"等具体 UI 元素的类名/文案）
+        id treeBtn = ZHNAMakeButton(@"🔍 导出视图树",
+            ZColor(0.92, 0.94, 1.0, 1), ZColor(0.20, 0.30, 0.85, 1), 14, ^{
+            zhna_dismissPanel();
+            ZHNADumpViewTree();
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                ZHNAShowToast(window, @"视图树已写入\n观察日志(VIEWTREE)");
+            });
+        });
+        CGFloat treeBtnW = cardW - kPadH * 2;
+        ZVR(treeBtn, sel_registerName("setFrame:"), (CGRect){{kPadH, yCursor}, {treeBtnW, btnH}});
+        ZV1(card, sel_registerName("addSubview:"), treeBtn);
         yCursor += btnH + 16;
 
         // 调整卡片实际高度（不要留太多空白）

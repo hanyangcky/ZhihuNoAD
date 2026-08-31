@@ -21,6 +21,7 @@
 #import "ZHNAConfig.h"
 #import "ZHNASwizzle.h"
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 
 #pragma mark - 诊断日志文件（持续追加，写进 App Documents，方便 Filza 导出）
 
@@ -211,6 +212,65 @@ void ZHNAInstallOpenURLObserver(void) {
     ZHNASwizzleInstanceMethod(realCls, @selector(openURL:options:completionHandler:),
                                (IMP)new_obs_openURLOpts, (IMP *)&orig_obs_openURLOpts);
     ZHNALog(@"openURL 观察者已安装（仅记录，不拦截）");
+}
+
+#pragma mark - 视图树快照（定位"相关圈子"等具体 UI 元素）
+
+static NSUInteger gObsTreeCount = 0;
+
+static void ZHNADumpTreeLevel(UIView *view, NSUInteger depth, NSMutableString *out) {
+    if (view == nil) return;
+    if (gObsTreeCount > 1500) return;     // 上限保护，避免日志爆炸
+    gObsTreeCount++;
+    NSMutableString *indent = [NSMutableString string];
+    for (NSUInteger i = 0; i < depth; i++) [indent appendString:@"· "];
+    NSString *cls = NSStringFromClass(object_getClass(view));
+    // 抓取可见文案（仅前 28 字符），便于在日志里定位"相关圈子"等中文文案
+    NSString *text = nil;
+    @try {
+        NSString *t = nil;
+        if ([view respondsToSelector:@selector(text)]) {
+            t = ((NSString *(*)(id, SEL))objc_msgSend)(view, sel_registerName("text"));
+        }
+        if (t.length == 0 && [view respondsToSelector:@selector(titleForState:)]) {
+            t = ((NSString *(*)(id, SEL, NSInteger))objc_msgSend)(view, sel_registerName("titleForState:"), 0);
+        }
+        if (t.length == 0) {
+            t = [view accessibilityLabel];
+        }
+        if (t.length > 0) {
+            if (t.length > 28) t = [t substringToIndex:28];
+            text = t;
+        }
+    } @catch (__unused NSException *e) {}
+    NSString *line = [NSString stringWithFormat:@"%@%@", indent, cls];
+    if (text) line = [line stringByAppendingFormat:@"  \"%@\"", text];
+    [out appendFormat:@"%@\n", line];
+    if (depth >= 9) return;
+    NSArray *subs = [view subviews];
+    for (UIView *sub in subs) {
+        ZHNADumpTreeLevel(sub, depth + 1, out);
+    }
+}
+
+void ZHNADumpViewTree(void) {
+    ZHNAObsInit();
+    gObsTreeCount = 0;
+    NSMutableString *out = [NSMutableString string];
+    [out appendString:@"\n========== 视图树快照 开始 ==========\n"];
+    id app = [UIApplication sharedApplication];
+    NSArray *windows = nil;
+    @try { windows = [app windows]; } @catch (__unused NSException *e) { windows = nil; }
+    if (windows.count == 0) {
+        @try { id kw = [app keyWindow]; if (kw) windows = @[kw]; } @catch (__unused NSException *e) {}
+    }
+    for (id w in windows) {
+        [out appendFormat:@"--- Window: %@ ---\n", NSStringFromClass(object_getClass(w))];
+        ZHNADumpTreeLevel((UIView *)w, 0, out);
+    }
+    [out appendString:@"========== 视图树快照 结束 ==========\n"];
+    ZHNAObsLog(@"VIEWTREE", out);
+    ZHNALog(@"视图树快照已写入观察日志（Filza 取 ZhihuNoAD-observe.log 的 VIEWTREE 段）");
 }
 
 #pragma mark - 安装
