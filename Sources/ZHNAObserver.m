@@ -226,59 +226,123 @@ void ZHNAInstallOpenURLObserver(void) {
 
 static NSUInteger gObsTreeCount = 0;
 
-static void ZHNADumpTreeLevel(UIView *view, NSUInteger depth, NSMutableString *out) {
-    if (view == nil) return;
-    if (gObsTreeCount > 1500) return;     // 上限保护，避免日志爆炸
-    gObsTreeCount++;
-    NSMutableString *indent = [NSMutableString string];
-    for (NSUInteger i = 0; i < depth; i++) [indent appendString:@"· "];
-    NSString *cls = NSStringFromClass(object_getClass(view));
-    // 抓取可见文案（仅前 28 字符），便于在日志里定位"相关圈子"等中文文案
-    NSString *text = nil;
+// 抓取视图的可读文案（仅前 40 字符）：text / title / accessibilityLabel
+static NSString *ZHNAViewText(UIView *v) {
+    if (v == nil) return nil;
+    NSString *t = nil;
     @try {
-        NSString *t = nil;
-        if ([view respondsToSelector:@selector(text)]) {
-            t = ((NSString *(*)(id, SEL))objc_msgSend)(view, sel_registerName("text"));
+        if ([v respondsToSelector:@selector(text)]) {
+            t = ((NSString *(*)(id, SEL))objc_msgSend)(v, sel_registerName("text"));
         }
-        if (t.length == 0 && [view respondsToSelector:@selector(titleForState:)]) {
-            t = ((NSString *(*)(id, SEL, NSInteger))objc_msgSend)(view, sel_registerName("titleForState:"), 0);
+        if (t.length == 0 && [v respondsToSelector:@selector(titleForState:)]) {
+            t = ((NSString *(*)(id, SEL, NSInteger))objc_msgSend)(v, sel_registerName("titleForState:"), 0);
         }
-        if (t.length == 0) {
-            t = [view accessibilityLabel];
-        }
-        if (t.length > 0) {
-            if (t.length > 28) t = [t substringToIndex:28];
-            text = t;
-        }
+        if (t.length == 0) t = [v accessibilityLabel];
     } @catch (__unused NSException *e) {}
-    NSString *line = [NSString stringWithFormat:@"%@%@", indent, cls];
-    if (text) line = [line stringByAppendingFormat:@"  \"%@\"", text];
-    [out appendFormat:@"%@\n", line];
-    if (depth >= 9) return;
-    NSArray *subs = [view subviews];
-    for (UIView *sub in subs) {
-        ZHNADumpTreeLevel(sub, depth + 1, out);
+    if (t.length > 40) t = [t substringToIndex:40];
+    return t;
+}
+
+// 关键词：聚焦搜索"相关圈子"这类 UI 元素（避免全树快照过大、且保证抓到树底）
+static NSArray *ZHNAObsKeywords(void) {
+    static NSArray *kw; static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        kw = @[@"相关圈子", @"圈子", @"circle", @"Circle", @"club", @"Club",
+               @"related", @"Related", @"社群", @"小组"];
+    });
+    return kw;
+}
+static BOOL ZHNAObsTextHit(NSString *t) {
+    if (t.length == 0) return NO;
+    for (NSString *k in ZHNAObsKeywords()) {
+        if ([t rangeOfString:k].location != NSNotFound) return YES;
+    }
+    return NO;
+}
+static BOOL ZHNAObsClassHit(NSString *cls) {
+    if (cls.length == 0) return NO;
+    for (NSString *k in ZHNAObsKeywords()) {
+        if ([cls rangeOfString:k options:NSCaseInsensitiveSearch].location != NSNotFound) return YES;
+    }
+    return NO;
+}
+
+// 聚焦搜索：命中关键词的视图，输出其「祖先链」（类名 + 文案），便于精准定位容器
+static void ZHNASearchLevel(UIView *view, NSMutableString *out) {
+    if (view == nil) return;
+    if (gObsTreeCount > 20000) return;   // 遍历保护，避免极端情况死循环
+    gObsTreeCount++;
+    NSString *cls = NSStringFromClass(object_getClass(view));
+    NSString *txt = ZHNAViewText(view);
+    BOOL hit = (txt.length && ZHNAObsTextHit(txt)) || ZHNAObsClassHit(cls);
+    if (hit) {
+        NSMutableArray *chain = [NSMutableArray array];
+        id p = view;
+        while (p) {
+            NSString *pc = NSStringFromClass(object_getClass(p));
+            NSString *pt = ZHNAViewText((UIView *)p);
+            [chain addObject:(pt.length ? [NSString stringWithFormat:@"%@(\"%@\")", pc, pt]
+                                         : pc)];
+            p = [p superview];
+            if (chain.count > 24) break;
+        }
+        [out appendFormat:@"[命中] %@\n", [chain componentsJoinedByString:@" > "]];
+    }
+    for (UIView *sub in [view subviews]) {
+        ZHNASearchLevel(sub, out);
     }
 }
 
 NSString *ZHNADumpViewTree(void) {
     gObsTreeCount = 0;
     NSMutableString *out = [NSMutableString string];
-    [out appendString:@"\n========== 视图树快照 开始 ==========\n"];
-    id app = [UIApplication sharedApplication];
-    NSArray *windows = nil;
-    @try { windows = [app windows]; } @catch (__unused NSException *e) { windows = nil; }
+    [out appendString:@"\n========== 视图树快照(聚焦搜索) 开始 ==========\n"];
+
+    // 关键修复：iOS13+ 通过 connectedScenes 枚举所有 windowScene 的 windows，
+    // 旧写法 [app windows] 在知乎这种多自定义窗口 App 中会漏掉主内容窗口，
+    // 导致只抓到设置面板 + ZHVVideoPlayerWindow，看不到回答页正文（含"相关圈子"）。
+    NSMutableArray *windows = [NSMutableArray array];
+    NSMutableSet *seen = [NSMutableSet set];
+    @try {
+        id app = [UIApplication sharedApplication];
+        NSArray *scenes = nil;
+        if ([app respondsToSelector:sel_registerName("connectedScenes")]) {
+            scenes = ((NSArray *(*)(id, SEL))objc_msgSend)(app, sel_registerName("connectedScenes"));
+        }
+        for (id scene in scenes) {
+            NSString *sn = NSStringFromClass(object_getClass(scene));
+            if ([sn isEqualToString:@"UIWindowScene"]) {
+                NSArray *wins = ((NSArray *(*)(id, SEL))objc_msgSend)(scene, sel_registerName("windows"));
+                for (id w in wins) {
+                    NSValue *k = [NSValue valueWithNonretainedObject:w];
+                    if (![seen containsObject:k]) { [seen addObject:k]; [windows addObject:w]; }
+                }
+            }
+        }
+        // 兜底：keyWindow
+        id kw = nil;
+        @try { kw = [app keyWindow]; } @catch (__unused NSException *e) {}
+        if (kw) {
+            NSValue *k = [NSValue valueWithNonretainedObject:kw];
+            if (![seen containsObject:k]) { [seen addObject:k]; [windows addObject:kw]; }
+        }
+        // 再兜底：connectedScenes 取不到时退回 [app windows]
+        if (windows.count == 0) {
+            @try { NSArray *ws = [app windows]; if (ws.count) [windows addObjectsFromArray:ws]; }
+            @catch (__unused NSException *e) {}
+        }
+    } @catch (__unused NSException *e) {}
+
     if (windows.count == 0) {
-        @try { id kw = [app keyWindow]; if (kw) windows = @[kw]; } @catch (__unused NSException *e) {}
+        [out appendString:@"(未找到任何 window)\n"];
     }
     for (id w in windows) {
         [out appendFormat:@"--- Window: %@ ---\n", NSStringFromClass(object_getClass(w))];
-        ZHNADumpTreeLevel((UIView *)w, 0, out);
+        ZHNASearchLevel((UIView *)w, out);
     }
-    [out appendString:@"========== 视图树快照 结束 ==========\n"];
+    [out appendString:@"========== 视图树快照(聚焦搜索) 结束 ==========\n"];
 
-    // 关键修复：直接、可靠地写入沙盒 Documents，不依赖 gObsFile 单例（该单例可能为 nil
-    // 导致静默丢日志、却仍提示"已写入"）。同时回显确切路径，方便在 Filza 精准定位。
+    // 直接、可靠地写入沙盒 Documents，不依赖 gObsFile 单例；回显确切路径
     NSArray *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
     if (docs.count == 0) {
         ZHNALog(@"视图树快照失败：找不到 Documents 目录");

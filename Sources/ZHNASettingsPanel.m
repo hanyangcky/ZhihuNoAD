@@ -493,9 +493,10 @@ static void ZHNABuildAndShowPanel(id window) {
         id treeBtn = ZHNAMakeButton(@"🔍 导出视图树",
             ZColor(0.92, 0.94, 1.0, 1), ZColor(0.20, 0.30, 0.85, 1), 14, ^{
             zhna_dismissPanel();
-            NSString *saved = ZHNADumpViewTree();
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
+            // 等面板淡出消失后再抓视图树，否则抓到的会是面板窗口而非正文
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
+                NSString *saved = ZHNADumpViewTree();
                 ZHNAShowToast(window, saved ?
                     [NSString stringWithFormat:@"视图树已写入\n%@", saved]
                     : @"视图树写入失败，请重试");
