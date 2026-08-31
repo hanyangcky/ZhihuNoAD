@@ -94,6 +94,29 @@ static BOOL ZHNAClassIsRelatedCirclesCached(Class cls) {
     return hit;
 }
 
+/// 回答页底部"关联搜索"组件（v1.3.6 据视图树实测）：
+///   ZHMiddlewareSearch.RelatedSearchCellV2  (单元格容器)
+///     > RelatedSearchGridView  (Swift 混淆名, 网格容器)
+///       > RelatedSearchGridItemCell (Swift 混淆名, 各搜索标签)
+/// 共同特征：类名包含 "RelatedSearch" 子串。
+/// 受 ZHNAKeyFeed 控制，经滚动/刷新安全网保护，不碰 RefreshCollectionView。
+static const void *kZHNARelatedSearchKey = &kZHNARelatedSearchKey;
+static BOOL ZHNAClassIsRelatedSearchCached(Class cls) {
+    if (cls == Nil) return NO;
+    id cached = objc_getAssociatedObject((id)cls, kZHNARelatedSearchKey);
+    if (cached != nil) return [cached boolValue];
+    NSString *name = NSStringFromClass(cls);
+    BOOL hit = NO;
+    if (!ZHNAIsSystemClassName(name)) {
+        if ([name containsString:@"RelatedSearch"]) {
+            hit = YES;
+        }
+    }
+    objc_setAssociatedObject((id)cls, kZHNARelatedSearchKey, @(hit), OBJC_ASSOCIATION_RETAIN);
+    if (hit) ZHNALog(@"识别到关联搜索组件类: %@", name);
+    return hit;
+}
+
 static void ZHNAHideAdView(id view) {
     id<ZHNAUIShim> v = (id<ZHNAUIShim>)view;
     @try {
@@ -159,6 +182,20 @@ static void new_didMoveToWindow(id self, SEL _cmd) {
         }
         return;
     }
+
+    // 回答页底部"关联搜索"组件（v1.3.6 据视图树实测类名）：
+    //   RelatedSearchCellV2 / RelatedSearchGridView / RelatedSearchGridItemCell
+    // 同上，仅隐藏特征单元格/网格项，不碰 RefreshCollectionView。
+    if (ZHNAConfigBool(ZHNAKeyFeed) &&
+        ZHNAClassIsRelatedSearchCached(object_getClass(self))) {
+        if (ZHNAIsScrollOrRefreshClass(object_getClass(self))) return;
+        ZHNAHideAdView(self);
+        ZHNACount(@"隐藏·关联搜索");
+        if (ZHNAConfigBool(ZHNAKeyDebug)) {
+            ZHNALog(@"隐藏关联搜索组件: %@", NSStringFromClass(object_getClass(self)));
+        }
+        return;
+    }
 }
 
 static void (*orig_didMoveToSuperview)(id, SEL) = NULL;
@@ -181,6 +218,18 @@ static void new_didMoveToSuperview(id self, SEL _cmd) {
         ZHNACount(@"隐藏·相关圈子");
         if (ZHNAConfigBool(ZHNAKeyDebug)) {
             ZHNALog(@"隐藏相关圈子组件: %@", NSStringFromClass(object_getClass(self)));
+        }
+        return;
+    }
+
+    // 回答页底部"关联搜索"组件（v1.3.6，与上方同逻辑）
+    if (ZHNAConfigBool(ZHNAKeyFeed) &&
+        ZHNAClassIsRelatedSearchCached(object_getClass(self))) {
+        if (ZHNAIsScrollOrRefreshClass(object_getClass(self))) return;
+        ZHNAHideAdView(self);
+        ZHNACount(@"隐藏·关联搜索");
+        if (ZHNAConfigBool(ZHNAKeyDebug)) {
+            ZHNALog(@"隐藏关联搜索组件: %@", NSStringFromClass(object_getClass(self)));
         }
         return;
     }
